@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>MathsEditor</title>
+<link rel="stylesheet" href="katex/katex.min.css">
+<link rel="stylesheet" href="style.css">
+<script src="katex/katex.min.js" defer></script>
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<header><a class="brand" href="#/" data-text="name">MathsEditor</a>
+<nav><a href="#/" data-text="proofs"></a><a href="#/theorems" data-text="theorems"></a><a href="#/graph" data-text="graph"></a></nav>
+<button type="button" id="board"></button><button type="button" id="lang" data-text="other"></button></header>
+<main></main>
+<p id="status" role="status"></p>
+<footer data-text="licence"></footer>
+</body>
+</html>
