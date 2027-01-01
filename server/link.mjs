@@ -9,15 +9,20 @@ import { BadAnswer } from '../src/ai.js';
 import { apply } from '../src/change.js';
 import { fromFile } from '../src/backup.js';
 import { stamp } from '../src/proof.js';
-import { INSTRUCTIONS, readCall, TOOLS } from '../src/tools.js';
+import { INSTRUCTIONS, readCall, REQUESTS, TOOLS } from '../src/tools.js';
 
 export const CODE = /^[A-Za-z0-9_-]{43}$/;
 const MODERN = '2026-07-28';
 const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26'];
-const SERVER = { name: 'maths-editor', title: 'MathsEditor', version: '0.2.0' };
+const SERVER = { name: 'maths-editor', title: 'MathsEditor', version: '0.3.0' };
 const VERSION = 'io.modelcontextprotocol/protocolVersion';
 const MAX = { links: 500, bytes: 80e6, state: 3e6, call: 256e3, waiting: 50, perMinute: 60 };
 const HOUR = 3_600_000;
+// An AI that stays calls wait_for_request in a loop. claude.ai cuts a call after 240 s. After SILENT
+// calls with no request it is told to stop: each one costs the person a little of their AI's allowance.
+const WAIT = 200_000;
+const SILENT = 6;
+const LOST = 180_000;              // no call for this long: the AI is not there any more
 const LANGUAGE = { fr: 'French', en: 'English' };
 const WHY = {
   format: 'A field is missing or wrong: read the description of the tool, then call it again.',
@@ -29,8 +34,9 @@ const WHY = {
 
 class Refused extends Error { constructor(status, message) { super(message); this.status = status; } }
 
-export function createLink({ results, tools, now = Date.now }) {
-  const links = new Map();           // code -> { proof, lang, size, seen, waiting: [change], stream, calls }
+export function createLink({ results, tools, now = Date.now, wait = WAIT, lost = LOST }) {
+  const links = new Map();           // code -> { proof, lang, size, seen, waiting: [change], stream, calls,
+                                     //   ai: 'away' | 'listening' | 'working', asked: kind, answer: (kind) => void, silent, timer }
   let ids = 0;
 
   function forget() {
@@ -42,10 +48,49 @@ export function createLink({ results, tools, now = Date.now }) {
     if (!l && create) {
       forget();
       if (links.size >= MAX.links) throw new Refused(503, 'too many pages are linked: try again later');
-      l = { proof: null, lang: 'en', size: 0, seen: now(), waiting: [], stream: null, calls: [] };
+      l = { proof: null, lang: 'en', size: 0, seen: now(), waiting: [], stream: null, calls: [], ai: 'away', asked: null, answer: null, silent: 0, timer: null };
       links.set(code, l);
     }
     return l;
+  }
+
+  // ---- the AI that stays ----
+  const tell = (l) => l.stream?.write(`event: ai\ndata: ${JSON.stringify({ ai: l.ai, asked: l.asked })}\n\n`);
+  /** The AI gave a sign of life. Without another one it is away. */
+  function present(l, ai) {
+    clearTimeout(l.timer);
+    l.timer = ai === 'working' ? setTimeout(() => { l.silent = 0; present(l, 'away'); }, lost) : null;
+    l.timer?.unref();
+    if (l.ai !== ai) { l.ai = ai; tell(l); }
+  }
+  function request(l) {
+    const kind = l.asked;
+    l.asked = null;
+    l.silent = 0;
+    present(l, 'working');
+    tell(l);
+    return say(`The person asks: ${kind}. ${REQUESTS[kind]} Then call wait_for_request again.\n\n${describe(l)}`);
+  }
+  /** The result now, or a promise of it. `closed(f)`: f is called if the AI hangs up. */
+  function listen(l, closed) {
+    l.answer?.('replaced');
+    if (l.asked && l.proof) return request(l);
+    present(l, 'listening');
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => finish('silent'), wait);
+      function finish(why) {
+        if (l.answer !== finish) return;
+        clearTimeout(timer);
+        l.answer = null;
+        if (why === 'asked') { resolve(request(l)); return; }
+        if (why === 'silent' && (l.silent += 1) < SILENT) { l.seen = now(); present(l, 'working'); resolve(say('Nothing yet. Call wait_for_request again now, and write nothing in the chat.')); return; }
+        l.silent = 0;
+        if (why !== 'replaced') present(l, 'away');
+        resolve(say(why === 'replaced' ? 'Another conversation waits for the person now: stop waiting here.' : 'Nothing for a long time: stop waiting. Tell the person, in their language and in one sentence, to write "continue" here when they want you to listen again.'));
+      }
+      l.answer = finish;
+      closed(() => finish('closed'));
+    });
   }
 
   // ---- the page ----
@@ -59,6 +104,15 @@ export function createLink({ results, tools, now = Date.now }) {
     if ([...links.values()].reduce((n, x) => n + x.size, 0) - l.size + size > MAX.bytes) throw new Refused(503, 'the server is full: try again later');
     Object.assign(l, { proof: proof ?? null, size });
   }
+  /** A button of the page: the proof as it is there, and what the person wants. */
+  function ask(code, body) {
+    if (!Object.hasOwn(REQUESTS, body?.kind ?? '')) throw new Refused(400, 'unknown request');
+    keep(code, body);
+    const l = link(code);
+    if (!l.proof) throw new Refused(400, 'no proof');
+    l.asked = body.kind;
+    if (l.answer) l.answer('asked'); else tell(l);
+  }
   const taken = (code, body) => { const l = link(code); if (l) { l.seen = now(); l.waiting = l.waiting.filter((c) => c.id !== body?.id); } };
   function follow(code, request, response) {
     const l = link(code, true);
@@ -67,6 +121,7 @@ export function createLink({ results, tools, now = Date.now }) {
     l.seen = now();
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
     response.write(': linked\n\n');
+    tell(l);
     for (const change of l.waiting) response.write(`data: ${JSON.stringify(change)}\n\n`);
     const beat = setInterval(() => response.write(': beat\n\n'), 20_000);
     request.on('close', () => { clearInterval(beat); if (l.stream === response) l.stream = null; l.seen = now(); });
@@ -88,15 +143,17 @@ export function createLink({ results, tools, now = Date.now }) {
   }
   const say = (text, isError = false) => ({ content: [{ type: 'text', text }], isError });
 
-  function call(code, name, args) {
+  function call(code, name, args, closed) {
     const tool = TOOLS.find((t) => t.name === name);
     if (!tool) return null;
     if (tool.kind === 'results') return say(search(args?.words));
     const l = link(code);
-    if (!l?.proof) return say('No proof is open. Ask the person to open MathsEditor, open or start a proof there, then to tell you.', true);
+    if (!l || (!l.proof && tool.kind !== 'wait')) return say('No proof is open. Ask the person to open MathsEditor, open or start a proof there, then to tell you.', true);
     l.seen = now();
     l.calls = l.calls.filter((t) => now() - t < 60_000);
     if (l.calls.push(now()) > MAX.perMinute) return say('Too many calls: wait a minute.', true);
+    if (tool.kind === 'wait') return listen(l, closed);
+    if (l.ai === 'working') present(l, 'working');
     if (tool.kind === 'read') return say(describe(l));
     if (tool.kind === 'image') {
       const m = /^data:(image\/\w+);base64,(.+)$/.exec(l.proof.photo ?? '');
@@ -117,11 +174,11 @@ export function createLink({ results, tools, now = Date.now }) {
     l.stream?.write(`data: ${JSON.stringify(change)}\n\n`);
     const there = l.stream ? 'It is on the page.' : 'It will be on the page when the person comes back to it.';
     const quiet = ['hint', 'check'].includes(tool.kind) ? ' In the chat, say only that it is on the page: no verdict explained, no hint repeated.' : '';
-    return say(`${there}${quiet}${tool.kind === 'next' ? ` It is step ${l.proof.steps.length}. It is the person's turn now.` : ''}${tool.kind === 'check' && l.proof.complete ? ' The proof is complete: offer to sum it up (write_summary).' : ''}`);
+    return say(`${there}${quiet}${tool.kind === 'next' ? ` It is step ${l.proof.steps.length}. It is the person's turn now.` : ''}${tool.kind === 'check' && l.proof.complete ? ' The proof is complete: offer to sum it up (write_summary).' : ''}${l.ai === 'working' ? ' Now call wait_for_request again, and write nothing in the chat.' : ''}`);
   }
 
   /** One JSON-RPC message. Returns [HTTP status, body or null]. Speaks the protocol of July 2026 and those before it. */
-  function mcp(code, message, headers = {}) {
+  function mcp(code, message, headers = {}, closed = () => {}) {
     const { id, method, params } = message ?? {};
     const fail = (status, number, text, data) => [status, { jsonrpc: '2.0', id: id ?? null, error: { code: number, message: text, ...(data ? { data } : {}) } }];
     if (message?.jsonrpc !== '2.0' || typeof method !== 'string') return fail(400, -32600, 'not a JSON-RPC request');
@@ -137,7 +194,8 @@ export function createLink({ results, tools, now = Date.now }) {
     if (method === 'ping') return done({});
     if (method === 'tools/list') return done({ tools: TOOLS.map(({ kind, ...t }) => t) }, true);
     if (method === 'tools/call') {
-      const result = call(code, params?.name, params?.arguments);
+      const result = call(code, params?.name, params?.arguments, closed);
+      if (result instanceof Promise) return [200, result.then((r) => done(r)[1])];
       return result ? done(result) : fail(modern ? 400 : 200, -32602, 'unknown tool');
     }
     return fail(modern ? 404 : 200, -32601, 'method not found');
@@ -168,15 +226,22 @@ export function createLink({ results, tools, now = Date.now }) {
         if (!own && !/^https:\/\/([a-z0-9-]+\.)*(claude\.ai|claude\.com|chatgpt\.com|openai\.com)$/.test(origin)) throw new Refused(403, 'origin refused');
         if (request.method !== 'POST') throw new Refused(405, 'POST only');
         const message = await body(request, MAX.call);
-        send(...mcp(code, message, request.headers));
+        const [status, answer] = mcp(code, message, request.headers, (f) => response.on('close', f));
+        if (!(answer instanceof Promise)) { send(status, answer); return true; }
+        // A long wait: spaces before the JSON keep the proxies on the way from closing the line.
+        response.writeHead(status, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'application/json', 'X-Accel-Buffering': 'no' });
+        response.write(' ');
+        const beat = setInterval(() => response.write(' '), 20_000);
+        try { response.end(JSON.stringify(await answer)); } finally { clearInterval(beat); }
         return true;
       }
       if (!own) throw new Refused(403, 'origin refused');
       if (action === 'events' && request.method === 'GET') { follow(code, request, response); return true; }
       if (request.method !== 'POST') throw new Refused(405, 'POST only');
       if (action === 'proof') keep(code, await body(request, MAX.state));
+      else if (action === 'ask') ask(code, await body(request, MAX.state));
       else if (action === 'taken') taken(code, await body(request, 1000));
-      else if (action === 'end') { links.get(code)?.stream?.end(); links.delete(code); } else throw new Refused(404, 'not found');
+      else if (action === 'end') { const l = links.get(code); l?.stream?.end(); l?.answer?.('closed'); clearTimeout(l?.timer); links.delete(code); } else throw new Refused(404, 'not found');
       send(204);
     } catch (e) {
       if (!(e instanceof Refused)) console.error(`link: ${e.stack ?? e}`);      // never the code

@@ -67,6 +67,7 @@ let linkable = false;
 const link = createLink({
   // In place: drawing the page again would lose what is being typed.
   moved() { for (const el of document.querySelectorAll('.link .state')) { el.className = `state ${link.state}`; el.textContent = t.link[link.state]; } },
+  heard() { page?.heard(); },
   async receive(change) {
     const proof = await store.get('proofs', change.proof);
     if (!proof) return;          // deleted here meanwhile
@@ -92,7 +93,7 @@ function linkPart(redraw) {
     h('summary', {}, h('strong', {}, l.title), ' ', h('span', { className: `state ${link.state}` }, l[link.state])),
     h('p', {}, l.intro), location.protocol !== 'https:' && h('p', { className: 'clue' }, l.https),
     on ? [h('label', { htmlFor: 'address' }, l.address), address, h('div', { className: 'actions' }, button(l.copy, () => copyText(link.address, address, t.copied.split('.')[0]), { className: 'main' })), h('p', { className: 'muted' }, l.secret),
-      h('p', {}, l.add), h('p', {}, l.talk, ' ', h('q', {}, l.phrases.next)), h('div', { className: 'actions' }, button(l.stop, () => { link.turnOff(); redraw(); }), renew)]
+      h('p', {}, l.add), h('p', {}, l.talk, ' ', h('q', {}, l.stay)), h('div', { className: 'actions' }, button(l.stop, () => { link.turnOff(); redraw(); }), renew)]
       : [h('div', { className: 'actions' }, button(l.start, () => { link.turnOn(); redraw(); }, { className: 'main' })), useOther],
     h('p', { className: 'muted' }, l.privacy));
 }
@@ -164,23 +165,34 @@ async function proofPage(pid) {
       h('div', { className: 'actions' }, button(t.edit, () => { ui.step = i; draw(); }, { className: 'quiet' }), removeButton(() => change(removeStep(proof, i)))));
   }
 
+  /** Whether the linked AI listens; if not, the one sentence that makes it listen. */
+  function ears() {
+    const { ai, asked } = link.ai;
+    if (ai === 'working') return [h('p', { className: 'listens' }, asked ? t.link.next(t.kinds[asked]) : t.link.working)];
+    if (ai === 'listening') return [h('p', { className: 'listens' }, t.link.listening)];
+    const phrase = h('input', { id: 'phrase', readOnly: true, value: t.link.stay });
+    return [asked && h('p', { className: 'listens' }, t.link.kept(t.kinds[asked])), h('label', { htmlFor: 'phrase' }, t.link.once), phrase,
+      h('div', { className: 'actions' }, button(t.link.copyPhrase, () => copyText(phrase.value, phrase, t.link.copiedPhrase), { className: 'main' }),
+        h('a', { href: `https://claude.ai/new?q=${encodeURIComponent(t.link.stay)}`, target: '_blank', rel: 'noopener noreferrer' }, t.link.openClaude))].filter(Boolean);
+  }
+  /** In place: drawing the page again would lose what is being typed. */
+  const heard = () => main.querySelector('.ears')?.replaceChildren(...ears());
+
   function aiPart() {
     const kinds = [...(proof.photo ? ['photo'] : []), 'next', 'hint', ...(proof.steps.length ? ['check'] : []), ...(proof.complete ? ['summary'] : [])];
     const choose = (kind) => { if (kind !== 'photo' && !proof.statement) { say(t.needStatement); return; } ui.kind = ui.kind === kind ? null : kind; ui.answer = ''; draw(); };
-    const part = h('section', { className: 'ai' }, h('h2', {}, t.withAi), h('div', { className: 'actions' }, kinds.map((k) => button(t.kinds[k], () => choose(k), { 'aria-pressed': String(ui.kind === k) }))));
+    const linkedNow = link.state !== 'off' && !ui.byHand;
+    const press = async (kind) => {
+      if (kind !== 'photo' && !proof.statement) { say(t.needStatement); return; }
+      try { await link.ask(kind, proof, lang); } catch (e) { console.error(e); say(t.link.lost); }
+    };
+    const part = h('section', { className: 'ai' }, h('h2', {}, t.withAi), h('div', { className: 'actions' }, kinds.map((k) => (linkedNow ? button(t.kinds[k], () => press(k)) : button(t.kinds[k], () => choose(k), { 'aria-pressed': String(ui.kind === k) })))));
+    if (linkedNow) part.append(h('div', { className: 'ears', role: 'status' }, ears()));
     if (ui.remark) part.append(h('div', { className: 'clue' }, h('strong', {}, ui.remark.label), maths(ui.remark.text), ui.remark.more && button(t.moreClue, () => { ui.remark = { label: t.moreClue, text: `${ui.remark.text}\n\n${ui.remark.more}` }; draw(); })));
     const linked = linkPart(draw);
     if (linked) part.append(linked);
-    if (!kinds.includes(ui.kind)) return part;
-    if (link.state !== 'off') {
-      const swap = button(ui.byHand ? t.link.byLink : t.link.byHand, () => { ui.byHand = !ui.byHand; draw(); }, { className: 'quiet' });
-      if (!ui.byHand) {
-        const phrase = h('input', { id: 'phrase', readOnly: true, value: t.link.phrases[ui.kind] });
-        part.append(h('p', {}, t.kindHelp[ui.kind]), h('label', { htmlFor: 'phrase' }, t.link.say), phrase, h('div', { className: 'actions' }, button(t.link.copyPhrase, () => copyText(phrase.value, phrase, t.copied), { className: 'main' }), swap));
-        return part;
-      }
-      part.append(swap);
-    }
+    if (link.state !== 'off') part.append(button(ui.byHand ? t.link.byLink : t.link.byHand, () => { ui.byHand = !ui.byHand; ui.kind = null; draw(); }, { className: 'quiet' }));
+    if (linkedNow || !kinds.includes(ui.kind)) return part;
     const text = h('textarea', { id: 'ask', rows: 6, readOnly: true, value: ask(ui.kind, proof, { lang, results: shared.nodes, tools: shared.tools }) });
     const copy = () => copyText(text.value, text, t.copied);
     const answer = h('textarea', { id: 'answer', rows: 6, value: ui.answer, oninput: () => { ui.answer = answer.value; } });
@@ -228,8 +240,11 @@ async function proofPage(pid) {
     const box = typing && main.querySelectorAll('.editor textarea')[which];
     if (box) { box.value = value; box.dispatchEvent(new Event('input')); box.focus({ preventScroll: true }); box.setSelectionRange(start, start); }
     link.show(proof, lang);
+    const fresh = kind === 'next' || kind === 'photo' ? main.querySelector(kind === 'next' ? '.step:last-child' : '.statement') : main.querySelector(kind === 'hint' ? '.ai .clue' : '.steps');
+    fresh?.classList.add('fresh');
+    if (!typing) fresh?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
-  page = { id: pid, take };
+  page = { id: pid, take, heard };
   link.show(proof, lang);
   draw();
 }

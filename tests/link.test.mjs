@@ -142,3 +142,55 @@ test('known results are found by words, in either language', async (t) => {
   for (let i = 0; i < 60; i += 1) await s.use('read_proof');
   assert.match(said(await s.use('read_proof')), /Too many calls/);
 });
+
+test('an AI that stays gets what the person clicks, and is let go after a long silence', async (t) => {
+  const s = await start(t, { wait: 60, lost: 80 });
+  const heard = [];
+  const stop = new AbortController();
+  await s.show(proof());
+  const r = await fetch(`${s.root}/link/${CODE}/events`, { signal: stop.signal });
+  (async () => { let text = ''; for await (const c of r.body) { text += Buffer.from(c); const parts = text.split('\n\n'); text = parts.pop(); for (const x of parts) if (x.startsWith('event: ai\n')) { const a = JSON.parse(x.split('data: ')[1]); heard.push(`${a.ai}${a.asked ? `+${a.asked}` : ''}`); } } })().catch(() => {});
+  const ask = (kind) => s.post(`/link/${CODE}/ask`, { kind, proof: proof(), lang: 'fr' });
+  const pause = (ms) => new Promise((k) => { setTimeout(k, ms); });
+
+  // a click while it waits
+  const waiting = s.use('wait_for_request');
+  await pause(20);
+  assert.equal((await ask('hint')).status, 204);
+  const told = said(await waiting);
+  assert.match(told, /asks: hint\. Call give_hint/);
+  assert.match(told, /Write in French/);
+  assert.match(said(await s.use('give_hint', { hint: 'a', clearer: 'b' })), /Now call wait_for_request again/);
+  // a click while it works is kept; the last one wins
+  await ask('next');
+  await ask('check');
+  assert.match(said(await s.use('wait_for_request')), /asks: check/);
+  // silence: told to go on, then to stop
+  for (let i = 0; i < 5; i += 1) assert.match(said(await s.use('wait_for_request')), /Nothing yet/);
+  assert.match(said(await s.use('wait_for_request')), /stop waiting/);
+  // two conversations: the newest waits
+  const first = s.use('wait_for_request');
+  await pause(10);
+  const second = s.use('wait_for_request');
+  assert.match(said(await first), /Another conversation/);
+  await ask('summary');
+  assert.match(said(await second), /asks: summary/);
+  await pause(120);                                                    // it never came back
+  stop.abort();
+  assert.deepEqual(heard.slice(0, 5), ['away', 'listening', 'working', 'working', 'working+next']);
+  assert.equal(heard.at(-1), 'away');
+
+  // an AI that hangs up is away at once, and a request waits for the next one
+  const gone = new AbortController();
+  const cut = fetch(`${s.root}/mcp/${CODE}`, { method: 'POST', signal: gone.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'wait_for_request' } }) }).then((x) => x.text());
+  await pause(20);
+  gone.abort();
+  await assert.rejects(cut);
+  await pause(20);
+  await ask('hint');
+  assert.match(said(await s.use('wait_for_request')), /asks: hint/);
+  // what is refused
+  assert.equal((await ask('constructor')).status, 400);
+  assert.equal((await s.post(`/link/${CODE}/ask`, { kind: 'hint', proof: null })).status, 400);
+  assert.match(said(await s.use('wait_for_request', {}, 'd'.repeat(43))), /No proof is open/);
+});
