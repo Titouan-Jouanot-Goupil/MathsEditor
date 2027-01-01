@@ -35,6 +35,21 @@ const removeButton = (act, label = t.remove) => { const b = button(label, () => 
 const id = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const nameOf = (p) => p.title || p.statement.replace(/\s+/g, ' ').slice(0, 120) || t.untitled;
 
+function searchableCards(items, searchableText, renderCard) {
+  const key = id();
+  const input = h('input', { id: key, type: 'search', autocomplete: 'off', oninput: update });
+  const results = h('div');
+  function update() {
+    const query = input.value.trim().toLowerCase();
+    const matches = items.filter((item) => searchableText(item).toLowerCase().includes(query));
+    results.replaceChildren(matches.length
+      ? h('ul', { className: 'cards' }, matches.map(renderCard))
+      : h('p', { className: 'muted' }, items.length ? t.noMatches : t.none));
+  }
+  update();
+  return h('section', { className: 'search-list' }, h('label', { htmlFor: key }, t.search), input, results);
+}
+
 /** A text box with its preview. `save` gets the text. */
 function editor({ label, value = '', help = '', action, save, cancel, rows = 4, allowEmpty = false }) {
   const key = id();
@@ -87,10 +102,10 @@ async function home() {
   const proofs = (await store.list('proofs')).sort((a, b) => b.changed - a.changed);
   const begin = async () => { const p = newProof(id(), Date.now()); await store.put('proofs', p); location.hash = `#/proof/${p.id}`; };
   main.replaceChildren(h('h1', {}, t.tagline), h('p', {}, t.intro), h('p', { className: 'muted' }, t.privacy), button(t.start, begin, { className: 'main' }), linkPart(home) ?? '',
-    h('h2', {}, t.proofs), proofs.length ? h('ul', { className: 'cards' }, proofs.map((p) => {
+    h('h2', {}, t.proofs), searchableCards(proofs, (p) => `${p.title ?? ''} ${p.statement}`, (p) => {
       const a = h('a', { href: `#/proof/${p.id}` }); a.innerHTML = render(nameOf(p));
       return h('li', {}, a, h('span', { className: 'muted' }, ` ${t.steps(p.steps.length)}${p.complete ? ` · ${t.done}` : ''}`));
-    })) : h('p', { className: 'muted' }, t.none), backup());
+    }), backup());
 }
 
 function backup() {
@@ -230,8 +245,8 @@ function summaryPart(s) {
 
 async function theoremsPage() {
   const mine = (await store.list('theorems')).sort((a, b) => b.saved - a.saved);
-  main.replaceChildren(h('h1', {}, t.theorems), mine.length ? h('ul', { className: 'cards' }, mine.map((m) => h('li', { id: `my-${m.id}` }, maths(m.title || t.untitled, { className: 'maths title' }), maths(m.statement), h('details', {}, h('summary', {}, t.proof), summaryPart(m), h('a', { href: `#/proof/${m.id}` }, t.proof)),
-    removeButton(async () => { await store.remove('theorems', m.id); show(); })))) : h('p', { className: 'muted' }, t.none), backup());
+  main.replaceChildren(h('h1', {}, t.theorems), searchableCards(mine, (m) => `${m.title ?? ''} ${m.statement}`, (m) => h('li', { id: `my-${m.id}` }, maths(m.title || t.untitled, { className: 'maths title' }), maths(m.statement), h('details', {}, h('summary', {}, t.proof), summaryPart(m), h('a', { href: `#/proof/${m.id}` }, t.proof)),
+    removeButton(async () => { await store.remove('theorems', m.id); show(); }))), backup());
 }
 
 const svg = (tag, props = {}, ...children) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) el.setAttribute(k, v); el.append(...children); return el; };
