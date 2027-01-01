@@ -130,8 +130,8 @@ async function proofPage(pid) {
       try { await change({ ...proof, photo: await shrink(pick.files[0]) }); } catch { say(t.badPhoto); }
     } });
     return h('section', {}, h('h1', {}, proof.title || t.statement),
-      ui.title ? editor({ label: t.title, value: proof.title, action: t.save, allowEmpty: true, save: (title) => { ui.title = false; change(changeTitle(proof, title)); }, cancel: () => { ui.title = false; draw(); } })
-        : button(t.editTitle, () => { ui.title = true; draw(); }, { className: 'quiet' }),
+      ui.title ? editor({ label: t.proofName, value: proof.title, action: t.save, allowEmpty: true, save: (title) => { ui.title = false; change(changeTitle(proof, title), t.proofNameSaved); }, cancel: () => { ui.title = false; draw(); } })
+        : button(t.editProofName, () => { ui.title = true; draw(); }, { className: 'quiet' }),
       proof.photo && h('figure', {}, h('img', { src: proof.photo, alt: t.photo }), button(t.removePhoto, () => change({ ...proof, photo: null }), { className: 'quiet' })),
       ui.statement ? editor({ label: t.statement, value: proof.statement, help: t.statementHelp, action: t.save, save: (s) => { ui.statement = false; change(changeStatement(proof, s)); }, cancel: proof.statement && (() => { ui.statement = false; draw(); }) })
         : h('div', {}, maths(proof.statement, { className: 'maths statement' }), button(t.edit, () => { ui.statement = true; draw(); }, { className: 'quiet' })),

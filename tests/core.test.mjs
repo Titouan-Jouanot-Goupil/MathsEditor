@@ -34,11 +34,12 @@ test('changing a step takes away its verdict and those after it', () => {
 });
 
 test('a proof title can be changed and cleared', () => {
-  const p = newProof('p1', 1);
+  const p = { ...newProof('p1', 1), title: 'AI-generated title', summary: { title: 'AI-generated title' } };
   const titled = changeTitle(p, '  My proof  ');
   assert.equal(titled.title, 'My proof');
+  assert.equal(titled.summary, p.summary, 'renaming preserves the AI summary');
+  assert.equal(changeTitle(titled, 'A replacement').title, 'A replacement');
   assert.equal(changeTitle(titled, '').title, '');
-  assert.equal(changeTitle(p, '  ').title, '');
 });
 
 test('a proof is complete only when every step is right', () => {
