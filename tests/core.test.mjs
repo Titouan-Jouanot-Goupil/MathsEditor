@@ -107,3 +107,8 @@ test('the two languages say the same things', () => {
   const shape = (o) => Object.fromEntries(Object.entries(o).sort().map(([k, v]) => [k, v && typeof v === 'object' ? shape(v) : typeof v]));
   assert.deepEqual(shape(TEXTS.fr), shape(TEXTS.en));
 });
+
+test('backup import confirmation is localized and shows both counts', () => {
+  assert.match(TEXTS.fr.confirmImport(2, 3), /2 démonstration.*3 théorème/);
+  assert.match(TEXTS.en.confirmImport(2, 3), /2 proof.*3 theorem/);
+});

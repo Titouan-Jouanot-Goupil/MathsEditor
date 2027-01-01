@@ -112,6 +112,7 @@ function backup() {
   const file = h('input', { type: 'file', accept: '.json,application/json', id: 'backup', onchange: async () => {
     const data = file.files[0] && fromFile(await file.files[0].text());
     if (!data) { say(t.badFile); return; }
+    if (!window.confirm(t.confirmImport(data.proofs.length, data.theorems.length))) { file.value = ''; return; }
     await store.putAll(data);
     await show();
     say(t.imported(data.proofs.length, data.theorems.length));
