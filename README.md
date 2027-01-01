@@ -43,6 +43,13 @@ location /maths/ {
 
 `npm run build` also makes `out/` for any static host, without the link.
 
+## Licences
+
+- **Code**: [MIT](LICENSE).
+- **`data/sharetools.json`**, a copy of the ShareTools map: [CC BY-SA 4.0](LICENSE-CONTENT), by the ShareTools contributors.
+
+KaTeX is under its own MIT licence.
+
 ## Files
 
 - `src/`: the site, plain JavaScript modules. `proof.js` (steps and verdicts), `ai.js` (the texts for the AI and the reading of its answers), `graph.js`, `backup.js`, `store.js` (IndexedDB), `text.js` (KaTeX), `link.js` and `tools.js` (the link: the page's side, the AI's tools), `texts.js` (French and English), `app.js` (the pages)
