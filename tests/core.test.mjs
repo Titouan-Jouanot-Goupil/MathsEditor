@@ -5,7 +5,7 @@ import katex from 'katex';
 import { ask, blocks, KINDS, readAnswer } from '../src/ai.js';
 import { fromFile, toFile } from '../src/backup.js';
 import { colours, personalGraph } from '../src/graph.js';
-import { addStep, changeStatement, changeStep, newProof, removeStep, stamp, withChecks } from '../src/proof.js';
+import { addStep, changeStatement, changeStep, changeTitle, newProof, removeStep, stamp, withChecks } from '../src/proof.js';
 import { parts, render } from '../src/text.js';
 import { TEXTS } from '../src/texts.js';
 
@@ -31,6 +31,14 @@ test('changing a step takes away its verdict and those after it', () => {
   assert.deepEqual(removeStep(p, 0).steps.map((s) => s.verdict), [undefined]);
   assert.deepEqual(changeStatement(p, 'Other').steps.map((s) => s.verdict), [undefined, undefined]);
   assert.equal(addStep(p, 'More', 'me').complete, false);
+});
+
+test('a proof title can be changed and cleared', () => {
+  const p = newProof('p1', 1);
+  const titled = changeTitle(p, '  My proof  ');
+  assert.equal(titled.title, 'My proof');
+  assert.equal(changeTitle(titled, '').title, '');
+  assert.equal(changeTitle(p, '  ').title, '');
 });
 
 test('a proof is complete only when every step is right', () => {

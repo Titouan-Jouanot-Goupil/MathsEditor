@@ -16,6 +16,7 @@ export const changeStep = (proof, i, text) => (proof.steps[i].text === text.trim
 export const removeStep = (proof, i) => withSteps(proof, proof.steps.filter((_, k) => k !== i), i);
 export const changeStatement = (proof, statement) => (proof.statement === statement.trim() ? proof
   : withSteps({ ...proof, statement: statement.trim() }, proof.steps, 0));
+export const changeTitle = (proof, title) => (proof.title === title.trim() ? proof : { ...proof, title: title.trim() });
 
 /** What a checker's verdicts were given for: an answer about an older text is refused. */
 export function stamp(proof) {

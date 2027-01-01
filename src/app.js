@@ -4,7 +4,7 @@ import { fromFile, toFile } from './backup.js';
 import { apply as applied } from './change.js';
 import { personalGraph } from './graph.js';
 import { createLink } from './link.js';
-import { addStep, changeStatement, changeStep, newProof, removeStep, stamp } from './proof.js';
+import { addStep, changeStatement, changeStep, changeTitle, newProof, removeStep, stamp } from './proof.js';
 import * as store from './store.js';
 import { render } from './text.js';
 import { TEXTS } from './texts.js';
@@ -36,12 +36,12 @@ const id = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(
 const nameOf = (p) => p.title || p.statement.replace(/\s+/g, ' ').slice(0, 120) || t.untitled;
 
 /** A text box with its preview. `save` gets the text. */
-function editor({ label, value = '', help = '', action, save, cancel, rows = 4 }) {
+function editor({ label, value = '', help = '', action, save, cancel, rows = 4, allowEmpty = false }) {
   const key = id();
   const preview = maths(value, { className: 'maths preview' });
   const box = h('textarea', { id: key, rows, value, spellcheck: true, oninput: () => { preview.innerHTML = render(box.value); } });
-  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (box.value.trim()) save(box.value); } });
-  return h('form', { className: 'editor', onsubmit: (e) => { e.preventDefault(); if (box.value.trim()) save(box.value); } },
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (allowEmpty || box.value.trim()) save(box.value); } });
+  return h('form', { className: 'editor', onsubmit: (e) => { e.preventDefault(); if (allowEmpty || box.value.trim()) save(box.value); } },
     h('label', { htmlFor: key }, label), help && h('p', { className: 'muted' }, help), box,
     h('p', { className: 'muted' }, t.preview), preview, h('div', { className: 'actions' }, h('button', { className: 'main' }, action), cancel && button(t.cancel, cancel)));
 }
@@ -121,7 +121,7 @@ async function shrink(file) {
 async function proofPage(pid) {
   let proof = await store.get('proofs', pid);
   if (!proof) { location.hash = '#/'; return; }
-  const ui = { statement: !proof.statement, step: null, kind: null, byHand: false, answer: '', draft: '', remark: null };
+  const ui = { title: false, statement: !proof.statement, step: null, kind: null, byHand: false, answer: '', draft: '', remark: null };
   const change = async (next, message) => { proof = { ...next, changed: Date.now() }; draw(); link.show(proof, lang); try { await store.put('proofs', proof); if (message) say(message); } catch (e) { console.error(e); say(t.failed); } };
 
   function statementPart() {
@@ -130,6 +130,8 @@ async function proofPage(pid) {
       try { await change({ ...proof, photo: await shrink(pick.files[0]) }); } catch { say(t.badPhoto); }
     } });
     return h('section', {}, h('h1', {}, proof.title || t.statement),
+      ui.title ? editor({ label: t.title, value: proof.title, action: t.save, allowEmpty: true, save: (title) => { ui.title = false; change(changeTitle(proof, title)); }, cancel: () => { ui.title = false; draw(); } })
+        : button(t.editTitle, () => { ui.title = true; draw(); }, { className: 'quiet' }),
       proof.photo && h('figure', {}, h('img', { src: proof.photo, alt: t.photo }), button(t.removePhoto, () => change({ ...proof, photo: null }), { className: 'quiet' })),
       ui.statement ? editor({ label: t.statement, value: proof.statement, help: t.statementHelp, action: t.save, save: (s) => { ui.statement = false; change(changeStatement(proof, s)); }, cancel: proof.statement && (() => { ui.statement = false; draw(); }) })
         : h('div', {}, maths(proof.statement, { className: 'maths statement' }), button(t.edit, () => { ui.statement = true; draw(); }, { className: 'quiet' })),
