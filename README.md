@@ -11,11 +11,16 @@ A checked proof is marked "checked by an AI only": it is neither reviewed nor fo
 
 ## Your AI
 
-The site has no AI, no account and no server of its own. It prepares a text to copy into your AI (Claude or any other) and reads the answer you paste back. This works with a free account. A direct connection may come later (a connector the user adds in their AI).
+The site has no AI and no account. There are two ways to bring yours:
+
+- **The link**: your AI reads the proof that is open and writes on it itself. On the page, **Link your AI** gives you a secret address; add it once to Claude (Settings, Connectors, Add custom connector; the free plan allows one) or to another AI that accepts a remote MCP server. Then say "With MathsEditor, suggest the next step". The site must be on a public https address: AIs connect from the internet.
+- **Copy and paste**: the page prepares a text for your AI and reads the answer you paste back. Works with any AI.
 
 ## Your data
 
-Everything stays in your browser (IndexedDB); the page's security policy lets it talk to nobody but its own host. Clearing the browser's data erases it: use **Save a backup**.
+Everything stays in your browser (IndexedDB). Clearing the browser's data erases it: use **Save a backup**.
+
+With the link on, a copy of the open proof (its photo too) goes to this site's server, which shows it to the AI that has your address. It is in memory only, never written or logged, and forgotten an hour after you leave. The address is a 256-bit secret: whoever has it can read and extend the open proof, and nothing else. **Change the address** cancels it. `LINK=false` in `.env` removes the link from the site.
 
 ## Run it
 
@@ -24,11 +29,24 @@ cp .env.example .env
 docker compose up -d --build        # http://127.0.0.1:3050/
 ```
 
-Behind nginx, under any path: `location /maths/ { proxy_pass http://127.0.0.1:3050/; }` (the last `/` matters). Use HTTPS: browsers allow the Copy button only there and on localhost. `npm run build` also makes `out/`, for any static host.
+Behind nginx with HTTPS, under any path (the last `/` of `proxy_pass` matters):
+
+```
+location /maths/ {
+    proxy_pass http://127.0.0.1:3050/;
+    proxy_set_header Host $host;
+    proxy_read_timeout 1h;          # the page keeps a line open while an AI is linked
+    client_max_body_size 4m;        # a photo of the statement
+    access_log off;                 # the address of the link is a secret
+}
+```
+
+`npm run build` also makes `out/` for any static host, without the link.
 
 ## Files
 
-- `src/`: the site, plain JavaScript modules. `proof.js` (steps and verdicts), `ai.js` (the texts for the AI and the reading of its answers), `graph.js`, `backup.js`, `store.js` (IndexedDB), `text.js` (KaTeX), `texts.js` (French and English), `app.js` (the pages)
+- `src/`: the site, plain JavaScript modules. `proof.js` (steps and verdicts), `ai.js` (the texts for the AI and the reading of its answers), `graph.js`, `backup.js`, `store.js` (IndexedDB), `text.js` (KaTeX), `link.js` and `tools.js` (the link: the page's side, the AI's tools), `texts.js` (French and English), `app.js` (the pages)
+- `server/`: serves the site; `link.mjs` is the link (Model Context Protocol, versions 2025-03-26 to 2026-07-28)
 - `data/sharetools.json`: a copy of the ShareTools map (CC BY-SA 4.0). Update it with `npm run sharetools -- <address of graph.json>`
 - `npm test`, `npm run build`, `npm start` (serves `out/`)
 

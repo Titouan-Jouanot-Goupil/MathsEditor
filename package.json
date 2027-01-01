@@ -1,11 +1,11 @@
 {
   "name": "maths-editor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "start": "node scripts/serve.mjs",
+    "start": "node server/server.mjs",
     "sharetools": "node scripts/sharetools.mjs",
     "test": "node --test --test-timeout=60000"
   },

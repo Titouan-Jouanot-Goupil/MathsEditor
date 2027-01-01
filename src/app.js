@@ -1,8 +1,10 @@
 // The page. The state is the address (#/, #/proof/ID, #/theorems, #/graph) and what store.js keeps.
 import { ask, BadAnswer, readAnswer } from './ai.js';
 import { fromFile, toFile } from './backup.js';
+import { apply as applied } from './change.js';
 import { personalGraph } from './graph.js';
-import { addStep, changeStatement, changeStep, newProof, removeStep, withChecks } from './proof.js';
+import { createLink } from './link.js';
+import { addStep, changeStatement, changeStep, newProof, removeStep, stamp } from './proof.js';
 import * as store from './store.js';
 import { render } from './text.js';
 import { TEXTS } from './texts.js';
@@ -44,10 +46,47 @@ function editor({ label, value = '', help = '', action, save, cancel, rows = 4 }
     h('p', { className: 'muted' }, t.preview), preview, h('div', { className: 'actions' }, h('button', { className: 'main' }, action), cancel && button(t.cancel, cancel)));
 }
 
+// ---- the link with the person's own AI ----
+let page = null;                 // the open proof page: { id, take(proof, change) }
+let linkable = false;
+const link = createLink({
+  // In place: drawing the page again would lose what is being typed.
+  moved() { for (const el of document.querySelectorAll('.link .state')) { el.className = `state ${link.state}`; el.textContent = t.link[link.state]; } },
+  async receive(change) {
+    const proof = await store.get('proofs', change.proof);
+    if (!proof) return;          // deleted here meanwhile
+    if (['check', 'summary', 'photo'].includes(change.kind) && stamp(proof) !== change.stamp) { say(t.link.old); link.show(proof, lang); return; }
+    const next = { ...applied(proof, change.kind, change.result), changed: Date.now() };
+    await store.put('proofs', next);
+    if (page?.id === change.proof) page.take(next, change);
+    say(t.link.wrote);
+  },
+});
+const copyText = async (text, box, done) => { try { await navigator.clipboard.writeText(text); say(done); } catch { box.focus(); box.select(); say(t.copyBy); } };
+
+/** How to link an AI; the same on the first page and in a proof. */
+function linkPart(redraw) {
+  if (!linkable) return null;
+  const l = t.link;
+  const other = h('input', { id: 'other-address', type: 'text', autocomplete: 'off', spellcheck: false });
+  const useOther = h('details', {}, h('summary', {}, l.other), h('label', { htmlFor: 'other-address' }, l.address.replace(/^1\. /, '')), other, button(l.use, () => { if (link.use(other.value)) redraw(); else say(l.bad); }));
+  const on = link.state !== 'off';
+  const address = on && h('input', { id: 'address', readOnly: true, value: link.address, onfocus: () => address.select() });
+  const renew = on && button(l.renew, () => { if (renew.dataset.sure) { link.renew(); redraw(); } else { renew.dataset.sure = '1'; renew.textContent = l.renewSure; } }, { className: 'quiet' });
+  return h('details', { className: 'link', open: linkPart.open, ontoggle: (e) => { linkPart.open = e.target.open; } },
+    h('summary', {}, h('strong', {}, l.title), ' ', h('span', { className: `state ${link.state}` }, l[link.state])),
+    h('p', {}, l.intro), location.protocol !== 'https:' && h('p', { className: 'clue' }, l.https),
+    on ? [h('label', { htmlFor: 'address' }, l.address), address, h('div', { className: 'actions' }, button(l.copy, () => copyText(link.address, address, t.copied.split('.')[0]), { className: 'main' })), h('p', { className: 'muted' }, l.secret),
+      h('p', {}, l.add), h('p', {}, l.talk, ' ', h('q', {}, l.phrases.next)), h('div', { className: 'actions' }, button(l.stop, () => { link.turnOff(); redraw(); }), renew)]
+      : [h('div', { className: 'actions' }, button(l.start, () => { link.turnOn(); redraw(); }, { className: 'main' })), useOther],
+    h('p', { className: 'muted' }, l.privacy));
+}
+linkPart.open = false;
+
 async function home() {
   const proofs = (await store.list('proofs')).sort((a, b) => b.changed - a.changed);
   const begin = async () => { const p = newProof(id(), Date.now()); await store.put('proofs', p); location.hash = `#/proof/${p.id}`; };
-  main.replaceChildren(h('h1', {}, t.tagline), h('p', {}, t.intro), h('p', { className: 'muted' }, t.privacy), button(t.start, begin, { className: 'main' }),
+  main.replaceChildren(h('h1', {}, t.tagline), h('p', {}, t.intro), h('p', { className: 'muted' }, t.privacy), button(t.start, begin, { className: 'main' }), linkPart(home) ?? '',
     h('h2', {}, t.proofs), proofs.length ? h('ul', { className: 'cards' }, proofs.map((p) => {
       const a = h('a', { href: `#/proof/${p.id}` }); a.innerHTML = render(nameOf(p));
       return h('li', {}, a, h('span', { className: 'muted' }, ` ${t.steps(p.steps.length)}${p.complete ? ` · ${t.done}` : ''}`));
@@ -82,8 +121,8 @@ async function shrink(file) {
 async function proofPage(pid) {
   let proof = await store.get('proofs', pid);
   if (!proof) { location.hash = '#/'; return; }
-  const ui = { statement: !proof.statement, step: null, kind: null, answer: '', draft: '', remark: null };
-  const change = async (next, message) => { proof = { ...next, changed: Date.now() }; draw(); try { await store.put('proofs', proof); if (message) say(message); } catch (e) { console.error(e); say(t.failed); } };
+  const ui = { statement: !proof.statement, step: null, kind: null, byHand: false, answer: '', draft: '', remark: null };
+  const change = async (next, message) => { proof = { ...next, changed: Date.now() }; draw(); link.show(proof, lang); try { await store.put('proofs', proof); if (message) say(message); } catch (e) { console.error(e); say(t.failed); } };
 
   function statementPart() {
     const pick = h('input', { type: 'file', accept: 'image/*', id: 'photo', onchange: async () => {
@@ -112,9 +151,20 @@ async function proofPage(pid) {
     const choose = (kind) => { if (kind !== 'photo' && !proof.statement) { say(t.needStatement); return; } ui.kind = ui.kind === kind ? null : kind; ui.answer = ''; draw(); };
     const part = h('section', { className: 'ai' }, h('h2', {}, t.withAi), h('div', { className: 'actions' }, kinds.map((k) => button(t.kinds[k], () => choose(k), { 'aria-pressed': String(ui.kind === k) }))));
     if (ui.remark) part.append(h('div', { className: 'clue' }, h('strong', {}, ui.remark.label), maths(ui.remark.text), ui.remark.more && button(t.moreClue, () => { ui.remark = { label: t.moreClue, text: `${ui.remark.text}\n\n${ui.remark.more}` }; draw(); })));
+    const linked = linkPart(draw);
+    if (linked) part.append(linked);
     if (!kinds.includes(ui.kind)) return part;
+    if (link.state !== 'off') {
+      const swap = button(ui.byHand ? t.link.byLink : t.link.byHand, () => { ui.byHand = !ui.byHand; draw(); }, { className: 'quiet' });
+      if (!ui.byHand) {
+        const phrase = h('input', { id: 'phrase', readOnly: true, value: t.link.phrases[ui.kind] });
+        part.append(h('p', {}, t.kindHelp[ui.kind]), h('label', { htmlFor: 'phrase' }, t.link.say), phrase, h('div', { className: 'actions' }, button(t.link.copyPhrase, () => copyText(phrase.value, phrase, t.copied), { className: 'main' }), swap));
+        return part;
+      }
+      part.append(swap);
+    }
     const text = h('textarea', { id: 'ask', rows: 6, readOnly: true, value: ask(ui.kind, proof, { lang, results: shared.nodes, tools: shared.tools }) });
-    const copy = async () => { try { await navigator.clipboard.writeText(text.value); say(t.copied); } catch { text.focus(); text.select(); say(t.copyBy); } };
+    const copy = () => copyText(text.value, text, t.copied);
     const answer = h('textarea', { id: 'answer', rows: 6, value: ui.answer, oninput: () => { ui.answer = answer.value; } });
     part.append(h('p', {}, t.kindHelp[ui.kind]), h('label', { htmlFor: 'ask' }, t.copy), text, button(t.copy.replace(/^1\. /, ''), copy, { className: 'main' }),
       h('label', { htmlFor: 'answer' }, t.answer), answer, button(t.apply, () => apply(answer.value), { className: 'main' }));
@@ -130,11 +180,14 @@ async function proofPage(pid) {
     }
     const kind = ui.kind;
     Object.assign(ui, { kind: null, answer: '', remark: null });
-    if (kind === 'photo') { ui.statement = false; change(changeStatement(proof, r.statement)); }
-    if (kind === 'next') { ui.remark = r.remark ? { label: t.aiSays, text: r.remark } : null; if (r.step) change(addStep(proof, r.step, 'ai'), t.stepAdded); else draw(); }
-    if (kind === 'hint') { ui.remark = { label: t.clue, text: r.hint, more: r.more }; draw(); }
-    if (kind === 'check') change(withChecks(proof, r.checks, r.complete), t.checked);
-    if (kind === 'summary') change({ ...proof, title: r.title, summary: r });
+    told(kind, r);
+    change(applied(proof, kind, r), kind === 'next' && r.step ? t.stepAdded : kind === 'check' ? t.checked : '');
+  }
+  /** What an answer changes around the proof: the AI's words, the editor. */
+  function told(kind, r) {
+    if (kind === 'photo') ui.statement = false;
+    if (kind === 'next') ui.remark = r.remark ? { label: t.aiSays, text: r.remark } : null;
+    if (kind === 'hint') ui.remark = { label: t.clue, text: r.hint, more: r.more };
   }
 
   function draw() {
@@ -146,6 +199,20 @@ async function proofPage(pid) {
       proof.complete ? h('section', { className: 'complete' }, h('h2', {}, t.complete), h('p', {}, t.completeHelp), proof.summary && [summaryPart(proof.summary), button(t.keep, keep, { className: 'main' })]) : '',
       aiPart(), h('p', { className: 'end' }, removeButton(async () => { await store.remove('proofs', proof.id); location.hash = '#/'; }, t.removeProof)));
   }
+  /** The linked AI's change: drawn again without losing what is being typed. */
+  function take(next, { kind, result }) {
+    const typing = document.activeElement?.closest?.('.editor') && document.activeElement;
+    const [value, start] = typing ? [typing.value, typing.selectionStart] : [];
+    const which = typing && [...main.querySelectorAll('.editor textarea')].indexOf(typing);
+    proof = next;
+    told(kind, result);
+    draw();
+    const box = typing && main.querySelectorAll('.editor textarea')[which];
+    if (box) { box.value = value; box.dispatchEvent(new Event('input')); box.focus({ preventScroll: true }); box.setSelectionRange(start, start); }
+    link.show(proof, lang);
+  }
+  page = { id: pid, take };
+  link.show(proof, lang);
   draw();
 }
 
@@ -200,10 +267,11 @@ async function graphPage() {
 }
 
 async function show() {
-  const [, page, arg] = location.hash.split('/');
-  for (const a of document.querySelectorAll('nav a')) { if (a.hash === (page ? `#/${page}` : '#/')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  const [, name, arg] = location.hash.split('/');
+  page = null;
+  for (const a of document.querySelectorAll('nav a')) { if (a.hash === (name ? `#/${name}` : '#/')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   status.textContent = '';
-  try { await ({ proof: () => proofPage(arg), theorems: theoremsPage, graph: graphPage }[page] ?? home)(); } catch (e) { console.error(e); main.replaceChildren(h('p', { className: 'clue' }, t.failed)); }
+  try { await ({ proof: () => proofPage(arg), theorems: theoremsPage, graph: graphPage }[name] ?? home)(); if (!page) link.show(null, lang); } catch (e) { console.error(e); main.replaceChildren(h('p', { className: 'clue' }, t.failed)); }
 }
 
 function frame() {
@@ -219,5 +287,6 @@ document.getElementById('board').addEventListener('click', () => { const d = doc
 document.getElementById('lang').addEventListener('click', () => { lang = lang === 'fr' ? 'en' : 'fr'; memory.set('lang', lang); frame(); show(); });
 addEventListener('hashchange', () => { show(); scrollTo(0, 0); });
 frame();
+linkable = await link.available();
 shared = await fetch('sharetools.json').then((r) => r.json()).catch(() => shared);
 await show();
