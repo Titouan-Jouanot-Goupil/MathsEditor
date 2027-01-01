@@ -14,6 +14,11 @@ h1 { font-size: 1.6rem; line-height: 1.25; margin: 1.6rem 0 .6rem; } h2 { font-s
 button { font: inherit; font-size: 1rem; min-height: 2.75rem; padding: .35rem .9rem; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
 button.main { background: var(--main); color: var(--on-main); border-color: var(--main); }
 button[aria-pressed="true"] { border: 2px solid var(--main); font-weight: bold; }
+input[type="text"], input:not([type]) { display: block; width: 100%; min-height: 2.75rem; font: 1rem/1.4 ui-monospace, Menlo, Consolas, monospace; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: inherit; margin: .3rem 0 .6rem; }
+.link { border: 1px solid var(--line); border-radius: 6px; padding: .2rem .9rem; margin: 1.2rem 0; }
+.link summary { min-height: 2.75rem; display: flex; align-items: center; gap: .6rem; cursor: pointer; }
+.link summary::before { content: "▸"; } .link[open] > summary::before, .link details[open] > summary::before { content: "▾"; }
+.state { font-size: 1rem; color: var(--soft); } .state.on { color: var(--ok); font-weight: bold; } .state.waiting { color: var(--gap); }
 button.quiet { border-color: transparent; text-decoration: underline; padding: .35rem .4rem; }
 :focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }
 textarea { display: block; width: 100%; font: 1rem/1.5 ui-monospace, Menlo, Consolas, monospace; padding: .6rem; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: inherit; resize: vertical; margin: .3rem 0 .6rem; }

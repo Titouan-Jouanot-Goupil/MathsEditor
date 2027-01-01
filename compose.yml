@@ -4,7 +4,9 @@ services:
     restart: unless-stopped
     init: true
     ports: ["127.0.0.1:${HOST_PORT:-3050}:3000"]      # nginx with HTTPS is the way in
+    environment:
+      LINK: ${LINK:-true}
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 128m
+    mem_limit: 256m
