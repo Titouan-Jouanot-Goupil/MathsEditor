@@ -13,7 +13,7 @@ A checked proof is marked "checked by an AI only": it is neither reviewed nor fo
 
 The site has no AI and no account. There are two ways to bring yours:
 
-- **The link**: your AI reads the proof that is open and writes on it itself. On the page, **Link your AI** gives you a secret address; add it once to Claude (Settings, Connectors, Add custom connector; the free plan allows one) or to another AI that accepts a remote MCP server. Then say "With MathsEditor, suggest the next step". The site must be on a public https address: AIs connect from the internet.
+- **The link**: your AI reads the proof that is open and writes on it itself. On the page, **Link your AI** gives you a secret address; add it once to Claude (Settings, Connectors, Add custom connector; the free plan allows one) or to another AI that accepts a remote MCP server. Then say once "With MathsEditor, stay with me: wait for my requests and answer on the page": from then on, the buttons of the page (a hint, the next step, a check) go straight to it, and its answer appears there. A site cannot start a message in someone's AI, so the AI waits with a tool (`wait_for_request`, 200 s at a time, as claude.ai cuts a call at 240 s); after about 20 minutes with no click it stops, to spare their allowance, and "continue" in the chat starts it again. The site must be on a public https address: AIs connect from the internet.
 - **Copy and paste**: the page prepares a text for your AI and reads the answer you paste back. Works with any AI.
 
 ## Your data

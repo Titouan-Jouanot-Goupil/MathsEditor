@@ -7,17 +7,19 @@ const read = () => { try { return localStorage.getItem(KEY); } catch { return nu
 const write = (code) => { try { if (code) localStorage.setItem(KEY, code); else localStorage.removeItem(KEY); } catch { /* it lasts until the page closes */ } };
 const post = (code, action, body = {}) => fetch(at(`link/${code}/${action}`), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
-/** `receive(change)` does one change; `moved()` is told when the link goes on, off, or is cut. */
-export function createLink({ receive, moved }) {
+/** `receive(change)` does one change; `moved()` is told when the link goes on, off, or is cut; `heard()` when the AI starts or stops listening. */
+export function createLink({ receive, moved, heard = () => {} }) {
   let code = read();
   let stream = null;
   let state = 'off';               // off, waiting (no answer from the server), on
+  let ai = { ai: 'away', asked: null };      // the AI: away, listening, working; asked: a request it has not read yet
   let last = null;                 // what the server should have
   let sending = false;
   let work = Promise.resolve();    // the changes, one after the other
   let retry = 0;
   const seen = new Set();          // a change sent twice (a cut line) is done once
-  const become = (s) => { if (s !== state) { state = s; moved(); } };
+  const know = (next) => { ai = next; heard(); };
+  const become = (s) => { if (s !== state) { state = s; moved(); if (s !== 'on') know({ ai: 'away', asked: null }); } };
 
   async function send() {
     if (sending || !code || !last) return;
@@ -36,6 +38,7 @@ export function createLink({ receive, moved }) {
     stream = new EventSource(at(`link/${mine}/events`));
     stream.onopen = () => { become('on'); send(); };
     stream.onerror = () => { become('waiting'); if (stream.readyState === EventSource.CLOSED) retry = setTimeout(() => { if (code === mine) open(); }, 10_000); };
+    stream.addEventListener('ai', (e) => know(JSON.parse(e.data)));
     stream.onmessage = (e) => {
       const change = JSON.parse(e.data);
       work = work.then(async () => {
@@ -57,6 +60,9 @@ export function createLink({ receive, moved }) {
     use(address) { const m = PATTERN.exec(address.trim()); if (m) start(m[1]); return Boolean(m); },
     renew() { stop(); this.turnOn(); },
     turnOff: stop,
+    get ai() { return ai; },
+    /** What the person wants of their AI, with the proof as it is now. */
+    async ask(kind, proof, lang) { const r = await post(code, 'ask', { kind, proof, lang }); if (!r.ok) throw new Error(`refused: ${r.status}`); },
     /** The proof on the page, or null when none is open. */
     show(proof, lang) { if (code) { last = { proof, lang }; send(); } },
   };

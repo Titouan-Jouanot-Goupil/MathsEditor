@@ -51,3 +51,7 @@ label { font-weight: bold; } input[type="file"] { font: inherit; font-size: 1rem
 .mark.white { background: #fff; } .mark.green { background: #b9e3b4; } .mark.yellow { background: #ffe48a; border-style: dashed; } .mark.red { background: #f5b5ad; border-style: dotted; } .mark.mine { background: #bcd9f7; border-width: 3px; } .mark.mine-conditional { background: #bcd9f7; border: 3px dashed #333; }
 #status:not(:empty) { position: sticky; bottom: .8rem; background: var(--ink); color: var(--paper); padding: .7rem 1rem; border-radius: 4px; }
 .end { margin-top: 3rem; } footer { margin-top: 3rem; border-top: 1px solid var(--line); padding-top: .8rem; color: var(--soft); font-size: 1rem; }
+
+.ears { margin: .8rem 0; } .listens { color: var(--ok); font-weight: bold; }
+.fresh { animation: fresh 2.5s ease-out; } @keyframes fresh { from { background: color-mix(in srgb, var(--ok) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .fresh { animation: none; } }
